@@ -1,0 +1,129 @@
+record Result {
+    item it;
+    int lowest;
+    int buyoutCost;
+    float bestJump;
+    boolean tradeable;
+};
+
+// Old ASH does NOT support record arrays well, so we emulate
+item items[200];
+int lows[200];
+int costs[200];
+float jumps[200];
+boolean trades[200];
+int resultCount = 0;
+
+void analyze_item(item it)
+{
+    int prices[100];
+    int qtys[100];
+    string shops[100];
+
+    int count = mall_search(it, 100, prices, qtys, shops);
+    if (count < 2)
+        return;
+
+    // Sort by price
+    for i from 0 to count - 2
+    {
+        for j from i + 1 to count - 1
+        {
+            if (prices[j] < prices[i])
+            {
+                int p = prices[i]; prices[i] = prices[j]; prices[j] = p;
+                int q = qtys[i]; qtys[i] = qtys[j]; qtys[j] = q;
+                string s = shops[i]; shops[i] = shops[j]; shops[j] = s;
+            }
+        }
+    }
+
+    if (prices[0] < 30000000)
+        return;
+
+    boolean tradeable = is_tradeable(it);
+
+    int buyCost = 0;
+    int cumulative = 0;
+    float bestJump = 0.0;
+
+    for i from 0 to count - 2
+    {
+        buyCost += prices[i] * qtys[i];
+        cumulative += qtys[i];
+
+        float jump = (prices[i + 1] - prices[i]) * 100.0 / prices[i];
+        if (jump > bestJump)
+            bestJump = jump;
+    }
+
+    // Skip saturated markets
+    if (bestJump < 20.0)
+        return;
+
+    items[resultCount] = it;
+    lows[resultCount] = prices[0];
+    costs[resultCount] = buyCost;
+    jumps[resultCount] = bestJump;
+    trades[resultCount] = tradeable;
+    resultCount++;
+}
+
+void main()
+{
+    string[int] lines;
+    int lineCount = file_to_array("mr_store_items.txt", lines);
+
+    if (lineCount == 0)
+    {
+        print("No items loaded.", "red");
+        return;
+    }
+
+    foreach i, line in lines
+    {
+        item it = to_item(line);
+        if (it != $item[none])
+            analyze_item(it);
+    }
+
+    if (resultCount == 0)
+    {
+        print("No viable speculation targets found.", "gray");
+        return;
+    }
+
+    // Sort by speculation score (jump / buyout)
+    for i from 0 to resultCount - 2
+    {
+        for j from i + 1 to resultCount - 1
+        {
+            float scoreI = jumps[i] / costs[i];
+            float scoreJ = jumps[j] / costs[j];
+
+            if (scoreJ > scoreI)
+            {
+                item ti = items[i]; items[i] = items[j]; items[j] = ti;
+                int tl = lows[i]; lows[i] = lows[j]; lows[j] = tl;
+                int tc = costs[i]; costs[i] = costs[j]; costs[j] = tc;
+                float tj = jumps[i]; jumps[i] = jumps[j]; jumps[j] = tj;
+                boolean tb = trades[i]; trades[i] = trades[j]; trades[j] = tb;
+            }
+        }
+    }
+
+    print("=== MR STORE SPECULATION REPORT ===", "green");
+
+    for i from 0 to resultCount - 1
+    {
+        print("Item: " + items[i], "black");
+        print("  Lowest price: " + lows[i], "black");
+        print("  Buyout cost: " + costs[i], "black");
+        print("  Best price jump: " + jumps[i] + "%", "red");
+
+        if (!trades[i])
+            print("  ⚠ Restricted / bindable", "purple");
+
+        print("");
+    }
+}
